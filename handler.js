@@ -1,4 +1,4 @@
-import { get, put } from "@vercel/blob";
+import { get, put, head } from "@vercel/blob";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 const cloud = Boolean(process.env.VERCEL);
@@ -47,6 +47,13 @@ export async function handler(req, res) {
   let db;
   try {
     const key = storage + "girassol.db";
+    const version =
+      cloud && req.method === "POST"
+        ? await head(key).catch((e) => {
+            if (e.constructor.name === "BlobNotFoundError") return null;
+            throw e;
+          })
+        : null;
     const snapshot = cloud
       ? await get(key, { access: "private", useCache: false })
       : null;
@@ -350,15 +357,17 @@ CREATE TABLE IF NOT EXISTS agenda(dia TEXT PRIMARY KEY,pedido INTEGER,motivo TEX
           await put(key, readFileSync(dir + "/girassol.db"), {
             access: "private",
             contentType: "application/octet-stream",
-            ...(snapshot
-              ? { allowOverwrite: true, ifMatch: snapshot.blob.etag.replaceAll('"', "") }
+            ...(version?.etag
+              ? { allowOverwrite: true, ifMatch: version.etag }
               : { allowOverwrite: false }),
           });
         } catch (err) {
-          console.error(err.name,err.code);
+          console.error(err.name, err.code);
           check(
             false,
-            "Falha de gravação. Atualize e tente novamente. (" + err.constructor.name + ") ",
+            "Falha de gravação. Atualize e tente novamente. (" +
+              err.constructor.name +
+              ") ",
             409,
           );
         }
@@ -375,7 +384,7 @@ CREATE TABLE IF NOT EXISTS agenda(dia TEXT PRIMARY KEY,pedido INTEGER,motivo TEX
       );
     }
   } catch (err) {
-    console.error(err.name,err.code);
+    console.error(err.name, err.code);
     res.writeHead(503, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ error: "Armazenamento indisponível." }));
   } finally {
