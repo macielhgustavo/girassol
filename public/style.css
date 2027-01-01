@@ -500,3 +500,10 @@ footer {
     object-position: 85% center;
   }
 }
+#demo {
+  text-align: center;
+  padding: 6px;
+  background: var(--gold);
+  font-size: 14px;
+  font-weight: 600;
+}

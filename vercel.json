@@ -1,0 +1,20 @@
+{
+  "outputDirectory": "public",
+  "framework": null,
+  "functions": { "api/index.js": { "includeFiles": "site.json" } },
+  "rewrites": [
+    { "source": "/admin", "destination": "/index.html" },
+    { "source": "/api/:action", "destination": "/api/index?action=:action" },
+    { "source": "/media/:file", "destination": "/api/index?file=:file" }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "X-Frame-Options", "value": "DENY" }
+      ]
+    }
+  ]
+}

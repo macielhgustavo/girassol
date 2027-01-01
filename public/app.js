@@ -42,7 +42,8 @@ async function api(route, body) {
   return result;
 }
 window.addEventListener("unhandledrejection", (e) => tell(e.reason.message));
-let site,
+let demo,
+  site,
   busy,
   today,
   month,
@@ -55,8 +56,14 @@ function brand() {
   return `<a class="brand" href="/">${flower}${esc(site.nome)}</a>`;
 }
 async function load() {
-  ({ site, busy, today } = await api("site"));
+  ({ demo, site, busy, today } = await api("site"));
   month ??= new Date(today.slice(0, 7) + "-01T12:00:00");
+  if (demo && !$("#demo")) {
+    const notice = document.createElement("aside");
+    notice.id = "demo";
+    notice.textContent = "Demonstração · Datas fictícias, sem reservas reais";
+    document.body.prepend(notice);
+  }
   if (admin) {
     privateData = await api("admin");
     if (privateData) panel();
@@ -136,6 +143,14 @@ function home() {
  <div class="split">${picker().replace("</button></div>", '</button><form id="pedido"><label>Modalidade<select name="tipo"><option>Day Use</option><option>Pernoite</option></select></label><label>Seu nome<input name="nome" autocomplete="name" required maxlength="120"></label><label>WhatsApp com DDD<input name="telefone" type="tel" required autocomplete="tel"></label><button class="btn">Solicitar reserva →</button><p>O pedido envia seus dados à administração para contato. Aguarde a confirmação da reserva.</p></form></div>')}</div></section></div>
  <section class="quote"><b>Depoimentos</b><h3>“${s.depoimento}”</h3>${s.autor}</section>
  <footer>${brand()}<a href="${wa}">Falar com ${s.anfitria} ↗</a><a href="${insta}">@${s.instagram}</a><a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(site.local)}">${s.local}</a><a href="/admin">Administração</a></footer>`;
+  if (demo) {
+    document.querySelectorAll('a[href^="https://"]').forEach((a) => a.remove());
+    $("#pedido [name=nome]").closest("label").remove();
+    $("#pedido [name=telefone]").closest("label").remove();
+    $("#pedido button").textContent = "Simular pedido";
+    $("#pedido p").textContent =
+      "O painel receberá um pedido fictício para você testar.";
+  }
   let index = 0;
   function slide(step) {
     index = (index + step + site.fotos.length) % site.fotos.length;
@@ -167,6 +182,10 @@ function home() {
     if (!inicio) return tell("Selecione uma data no calendário.");
     const form = e.target,
       b = data(form);
+    if (demo) {
+      b.nome = "Visitante de teste";
+      b.telefone = "00000000000";
+    }
     b.telefone = b.telefone.replace(/\D/g, "");
     if (!/^\d{10,13}$/.test(b.telefone))
       return tell("Confira seu número com DDD.");
@@ -184,7 +203,9 @@ function home() {
     submit.disabled = true;
     try {
       await api("pedido", { ...b, inicio, fim });
-      form.innerHTML = `<h3>Pedido recebido</h3><p>A reserva ainda depende de confirmação.</p><a class="btn" href="${wa}?text=${encodeURIComponent(message)}">Continuar no WhatsApp ↗</a>`;
+      form.innerHTML = demo
+        ? "<h3>Simulação concluída</h3><p>Veja o pedido de teste no painel.</p>"
+        : `<h3>Pedido recebido</h3><p>A reserva ainda depende de confirmação.</p><a class="btn" href="${wa}?text=${encodeURIComponent(message)}">Continuar no WhatsApp ↗</a>`;
     } finally {
       submit.disabled = false;
     }
@@ -244,6 +265,7 @@ function panel() {
               `<form data-id="${p.id}"><h3>#${p.id} · ${esc(p.nome)}</h3><a class="link" href="https://wa.me/${p.telefone.length <= 11 ? "55" : ""}${p.telefone}" target="_blank" rel="noopener">${p.telefone} ↗</a><p>${p.tipo} · ${br(p.inicio)} até ${br(p.fim)}</p><label>Status<select name="status">${["Novo", "Em contato", "Confirmado", "Cancelado"].map((x) => `<option ${x === p.status ? "selected" : ""}>${x}</option>`).join("")}</select></label><label>Notas internas<textarea name="nota" maxlength="3000">${esc(p.nota)}</textarea></label><button class="btn">Salvar pedido</button></form>`,
           )
           .join("") || "<p>Nenhum pedido encontrado.</p>";
+      if (demo) document.querySelectorAll("#list a").forEach((a) => a.remove());
       document.querySelectorAll("[data-id]").forEach(
         (f) =>
           (f.onsubmit = async (e) => {
