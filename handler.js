@@ -351,14 +351,14 @@ CREATE TABLE IF NOT EXISTS agenda(dia TEXT PRIMARY KEY,pedido INTEGER,motivo TEX
             access: "private",
             contentType: "application/octet-stream",
             ...(snapshot
-              ? { allowOverwrite: true, ifMatch: snapshot.blob.etag }
+              ? { allowOverwrite: true, ifMatch: snapshot.blob.etag.replaceAll('"', "") }
               : { allowOverwrite: false }),
           });
         } catch (err) {
-          console.error(err.name);
+          console.error(err.name,err.code);
           check(
             false,
-            "Não foi possível salvar. Atualize a página e tente novamente.",
+            "Falha de gravação. Atualize e tente novamente. (" + err.constructor.name + ") ",
             409,
           );
         }
@@ -375,7 +375,7 @@ CREATE TABLE IF NOT EXISTS agenda(dia TEXT PRIMARY KEY,pedido INTEGER,motivo TEX
       );
     }
   } catch (err) {
-    console.error(err.name);
+    console.error(err.name,err.code);
     res.writeHead(503, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ error: "Armazenamento indisponível." }));
   } finally {
