@@ -24,7 +24,7 @@ test("Site comercial com armazenamento Netlify isolado", async (t) => {
     apiURL: url,
     token,
   });
-  const senha = (process.env.ADMIN_PASSWORD = randomUUID());
+  const senha = (process.env.ADMIN_PASSWORD = randomUUID().slice(0, 14));
   let cookie = "";
   const call = (path, b) =>
     route(

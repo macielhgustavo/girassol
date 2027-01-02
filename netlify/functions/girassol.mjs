@@ -9,7 +9,7 @@ export default async function route(request, context) {
       { error: "Disponível apenas no site principal." },
       { status: 403 },
     );
-  if ((process.env.ADMIN_PASSWORD || "").length < 16)
+  if ((process.env.ADMIN_PASSWORD || "").length < 12)
     return Response.json(
       { error: "O proprietário precisa configurar a senha do painel." },
       { status: 503 },
