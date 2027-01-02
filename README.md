@@ -31,3 +31,11 @@ Uma instância Node 24 com volume persistente em DATA_DIR (padrão data), HTTPS 
 Use Node 24, instalação com npm ci, saída public, armazenamento Vercel Blob privado com BLOB_READ_WRITE_TOKEN e ADMIN_PASSWORD no ambiente de produção. Na Vercel o padrão é demonstração, sem links comerciais e com dados de contato fictícios. O painel e as fotos persistem no Blob. A função abre uma cópia temporária do SQLite por requisição e verifica o ETag antes de salvar para evitar sobrescrever mudanças concorrentes. Esse modelo serve para testes de baixo volume. Não compartilhe o token com prévias de código não confiável.
 
 Para operação comercial use plano compatível, revise a agenda e o armazenamento e só então habilite GIRASSOL_LIVE=true. Esse modo usa um prefixo de dados separado e começa sem reservas. O modo local continua usando disco e requer npm ci antes de iniciar.
+
+## Site comercial na Netlify
+
+Importe o repositório da chácara a partir da branch main na Netlify. A configuração netlify.toml define a pasta pública, os testes, as funções e a rota /admin. Use Node 24 para o build e o runtime. Configure ADMIN_PASSWORD como segredo exclusivo de produção com no mínimo 16 caracteres, disponível para Functions. Nunca inclua essa senha em commits ou na URL. Se alterar o segredo, publique novamente. A API recusa acesso em prévias e sem senha configurada.
+
+O site publicado pela Netlify usa o armazenamento girassol-comercial do próprio projeto. Os dados da Vercel e as reservas do sistema antigo não são importados. Inicialmente a agenda fica vazia. Confira preços, capacidade e WhatsApp, registre os compromissos existentes e teste o fluxo antes de divulgar a URL. O pedido fica pendente até confirmação pelo painel. O WhatsApp só abre por ação do visitante.
+
+O armazenamento usa uma cópia temporária do SQLite por requisição, com leitura forte e gravação condicional pela versão. É indicado para baixo volume. Se duas gravações coincidirem, confira o painel antes de reenviar. Mantenha cópias de segurança privadas do banco e das imagens. Acompanhe o consumo do plano gratuito. Para cargas maiores, migre para banco transacional gerenciado.

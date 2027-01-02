@@ -130,7 +130,7 @@ function home() {
  <section id="valores"><b>Valores de locação</b><h2>Escolha como aproveitar</h2><div class="split">
  ${["Dia", "Noite"].map((k, i) => `<article><h3>${i ? "Pernoite" : "Day Use"}</h3><p>${i ? s.noite : s.dia}</p><div class="row feature">Segunda a sexta<strong>${money(s["semana" + k])}</strong></div><div class="row feature">Sábado e domingo<strong>${money(s["fim" + k])}</strong></div><a class="btn type" href="#reservar">Escolher datas　↓</a></article>`).join("")}</div></section>
  <div class="green"><section id="reservar"><b>Disponibilidade</b><h2>Escolha suas datas</h2>
- <div class="split">${picker().replace("</button></div>", '</button><form id="pedido"><label>Modalidade<select name="tipo"><option>Day Use</option><option>Pernoite</option></select></label><label>Seu nome<input name="nome" autocomplete="name" required maxlength="120"></label><label>WhatsApp com DDD<input name="telefone" type="tel" required autocomplete="tel"></label><button class="btn">Solicitar reserva →</button><p>O pedido envia seus dados à administração para contato. Aguarde a confirmação da reserva.</p></form></div>')}</div></section></div>
+ <div class="split">${picker().replace("</button></div>", '</button><form id="pedido"><label>Modalidade<select name="tipo"><option>Day Use</option><option>Pernoite</option></select></label><label>Seu nome<input name="nome" autocomplete="name" required maxlength="120"></label><label>WhatsApp com DDD<input name="telefone" type="tel" required autocomplete="tel"></label><button class="btn">Solicitar reserva →</button><p>A Chácara Girassol usa seu nome, telefone e datas para atender o pedido. Para corrigir ou excluir seus dados, fale conosco pelo WhatsApp. A reserva depende de confirmação.</p></form></div>')}</div></section></div>
  <section class="quote"><b>Depoimentos</b><h3>“${s.depoimento}”</h3>${s.autor}</section>
  <footer>${brand()}<a href="${wa}">Falar com ${s.anfitria} ↗</a><a href="${insta}">@${s.instagram}</a><a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(site.local)}">${s.local}</a><a href="/admin">Administração</a></footer>`;
   if (demo) {
@@ -206,7 +206,11 @@ function home() {
 if (admin) {
   document.querySelector('link[href="/style.css"]').href = "/admin.css";
   await import("/admin.js");
-} else load();
+} else
+  load().catch(() => {
+    main.innerHTML =
+      '<section><h2>Não conseguimos abrir a agenda.</h2><p>Tente novamente em alguns instantes.</p><a class="btn" href="/">Recarregar</a></section>';
+  });
 
 async function refreshCalendar() {
   if (admin || !$("#cal")) return;

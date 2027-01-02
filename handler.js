@@ -1,10 +1,6 @@
 import { get, put, head } from "@vercel/blob";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-const cloud = Boolean(process.env.VERCEL);
-const demo = cloud && process.env.GIRASSOL_LIVE !== "true";
-const storage = demo ? "demo/" : "live/";
-
 import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { randomBytes, timingSafeEqual, createHash } from "node:crypto";
@@ -40,7 +36,12 @@ function days({ inicio, fim }) {
   );
   return list;
 }
-export async function handler(req, res) {
+export async function handler(req, res, store = null) {
+  const cloud = !!store || !!process.env.VERCEL;
+  const demo =
+    !store && !!process.env.VERCEL && process.env.GIRASSOL_LIVE !== "true";
+  const storage = demo ? "demo/" : "live/";
+
   const dir = cloud
     ? mkdtempSync(tmpdir() + "/girassol-")
     : process.env.DATA_DIR || "data";
@@ -48,19 +49,23 @@ export async function handler(req, res) {
   try {
     const key = storage + "girassol.db";
     const version =
-      cloud && req.method === "POST"
+      !store && cloud && req.method === "POST"
         ? await head(key).catch((e) => {
             if (e.constructor.name === "BlobNotFoundError") return null;
             throw e;
           })
         : null;
-    const snapshot = cloud
-      ? await get(key, { access: "private", useCache: false })
-      : null;
+    const snapshot = store
+      ? await store.getWithMetadata(key, { type: "arrayBuffer" })
+      : cloud
+        ? await get(key, { access: "private", useCache: false })
+        : null;
     if (snapshot)
       writeFileSync(
         dir + "/girassol.db",
-        Buffer.from(await new Response(snapshot.stream).arrayBuffer()),
+        store
+          ? Buffer.from(snapshot.data)
+          : Buffer.from(await new Response(snapshot.stream).arrayBuffer()),
       );
 
     mkdirSync(dir, { recursive: true });
@@ -163,6 +168,14 @@ CREATE TABLE IF NOT EXISTS agenda(dia TEXT PRIMARY KEY,pedido INTEGER,motivo TEX
               200,
               "image/jpeg",
             );
+          if (store) {
+            const bytes = await store.get(storage + path.slice(7), {
+              type: "arrayBuffer",
+            });
+            return bytes
+              ? send(Buffer.from(bytes), 200, "image/jpeg")
+              : send({}, 404);
+          }
           const img = await get(storage + path.slice(7), { access: "private" });
           if (!img) return send({}, 404);
           return send(
@@ -219,6 +232,11 @@ CREATE TABLE IF NOT EXISTS agenda(dia TEXT PRIMARY KEY,pedido INTEGER,motivo TEX
           check(raw.length < (path === "/api/foto" ? 6000000 : 100000));
         }
       }
+      check(
+        raw.length < (path === "/api/foto" ? 4400000 : 100000),
+        "Arquivo ou formulário muito grande.",
+        413,
+      );
       const b = JSON.parse(raw);
       if (login) {
         const secret = process.env.ADMIN_PASSWORD;
@@ -245,7 +263,7 @@ CREATE TABLE IF NOT EXISTS agenda(dia TEXT PRIMARY KEY,pedido INTEGER,motivo TEX
           "girassol=" +
             id +
             "; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800" +
-            (process.env.NODE_ENV === "production" ? "; Secure" : ""),
+            (cloud || process.env.NODE_ENV === "production" ? "; Secure" : ""),
         );
       } else if (path === "/api/logout")
         run("DELETE FROM sessions WHERE id=?", hash(token).toString("hex"));
@@ -274,6 +292,18 @@ CREATE TABLE IF NOT EXISTS agenda(dia TEXT PRIMARY KEY,pedido INTEGER,motivo TEX
         );
         transaction(() => {
           available(list);
+          check(
+            !store ||
+              !rows(
+                "SELECT id FROM pedidos WHERE telefone=? AND tipo=? AND inicio=? AND fim=? AND status IN ('Novo','Em contato') AND criado >= datetime('now','-10 minutes')",
+                b.telefone,
+                b.tipo,
+                b.inicio,
+                b.fim,
+              ).length,
+            "Já recebemos a solicitação para esse número e período. Aguarde o contato da equipe.",
+            409,
+          );
           run(
             "INSERT INTO pedidos(nome,telefone,tipo,inicio,fim,status,nota) VALUES(?,?,?,?,?,'Novo','')",
             b.nome,
@@ -380,7 +410,8 @@ CREATE TABLE IF NOT EXISTS agenda(dia TEXT PRIMARY KEY,pedido INTEGER,motivo TEX
         const jpg = Buffer.from(b.imagem, "base64");
         check(jpg[0] === 255 && jpg[1] === 216 && jpg[2] === 255);
         const file = random() + ".jpg";
-        if (cloud)
+        if (store) await store.set(storage + file, jpg, { onlyIfNew: true });
+        else if (cloud)
           await put(storage + file, jpg, {
             access: "private",
             contentType: "image/jpeg",
@@ -425,13 +456,21 @@ CREATE TABLE IF NOT EXISTS agenda(dia TEXT PRIMARY KEY,pedido INTEGER,motivo TEX
         db.close();
         db = null;
         try {
-          await put(key, readFileSync(dir + "/girassol.db"), {
-            access: "private",
-            contentType: "application/octet-stream",
-            ...(version?.etag
-              ? { allowOverwrite: true, ifMatch: version.etag }
-              : { allowOverwrite: false }),
-          });
+          if (store) {
+            const result = await store.set(
+              key,
+              readFileSync(dir + "/girassol.db"),
+              snapshot ? { onlyIfMatch: snapshot.etag } : { onlyIfNew: true },
+            );
+            if (!result.modified) throw Error("Concurrent update");
+          } else
+            await put(key, readFileSync(dir + "/girassol.db"), {
+              access: "private",
+              contentType: "application/octet-stream",
+              ...(version?.etag
+                ? { allowOverwrite: true, ifMatch: version.etag }
+                : { allowOverwrite: false }),
+            });
         } catch (err) {
           console.error(err.name, err.code);
           check(
