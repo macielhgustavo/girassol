@@ -78,6 +78,25 @@ CREATE TABLE IF NOT EXISTS agenda(dia TEXT PRIMARY KEY,pedido INTEGER,motivo TEX
     const rows = (sql, ...args) => db.prepare(sql).all(...args);
     run("INSERT OR IGNORE INTO site VALUES(1,?)", JSON.stringify(seed));
 
+    const revision = (value) => hash(JSON.stringify(value)).toString("hex");
+    const siteData = () => JSON.parse(rows("SELECT json FROM site")[0].json);
+    const state = () => {
+      const site = siteData();
+      return {
+        demo,
+        site,
+        revision: revision(site),
+        today: new Intl.DateTimeFormat("sv-SE", {
+          timeZone: "America/Sao_Paulo",
+        }).format(new Date()),
+        agenda: rows("SELECT * FROM agenda ORDER BY dia"),
+        pedidos: rows("SELECT * FROM pedidos ORDER BY id DESC").map((p) => ({
+          ...p,
+          revision: revision(p),
+        })),
+      };
+    };
+    let next;
     function available(list) {
       for (const d of list)
         check(
@@ -129,7 +148,7 @@ CREATE TABLE IF NOT EXISTS agenda(dia TEXT PRIMARY KEY,pedido INTEGER,motivo TEX
             200,
             "text/html; charset=utf-8",
           );
-        if (["/app.js", "/style.css"].includes(path))
+        if (["/app.js", "/style.css", "/admin.js", "/admin.css"].includes(path))
           return send(
             readFileSync("public" + path),
             200,
@@ -161,11 +180,7 @@ CREATE TABLE IF NOT EXISTS agenda(dia TEXT PRIMARY KEY,pedido INTEGER,motivo TEX
               timeZone: "America/Sao_Paulo",
             }).format(new Date()),
           });
-        if (path === "/api/admin" && admin)
-          return send({
-            agenda: rows("SELECT * FROM agenda ORDER BY dia"),
-            pedidos: rows("SELECT * FROM pedidos ORDER BY id DESC"),
-          });
+        if (path === "/api/admin" && admin) return send(state());
         return send({}, path === "/api/admin" ? 401 : 404);
       }
       check(
@@ -268,6 +283,31 @@ CREATE TABLE IF NOT EXISTS agenda(dia TEXT PRIMARY KEY,pedido INTEGER,motivo TEX
             b.fim,
           );
         });
+      } else if (path === "/api/reserva") {
+        const list = days(b);
+        check(
+          valid(b.nome) &&
+            typeof b.telefone === "string" &&
+            (!b.telefone || /^\d{10,13}$/.test(b.telefone)) &&
+            ["Day Use", "Pernoite"].includes(b.tipo) &&
+            typeof b.nota === "string" &&
+            b.nota.length <= 3000,
+          "Confira o nome, o telefone e as datas.",
+        );
+        transaction(() => {
+          available(list);
+          const id = run(
+            "INSERT INTO pedidos(nome,telefone,tipo,inicio,fim,status,nota) VALUES(?,?,?,?,?,'Confirmado',?)",
+            b.nome.trim(),
+            b.telefone,
+            b.tipo,
+            b.inicio,
+            b.fim,
+            b.nota,
+          ).lastInsertRowid;
+          for (const d of list)
+            run("INSERT INTO agenda VALUES(?,?,NULL)", d, id);
+        });
       } else if (path === "/api/agenda") {
         const list = days(b);
         transaction(() => {
@@ -281,6 +321,20 @@ CREATE TABLE IF NOT EXISTS agenda(dia TEXT PRIMARY KEY,pedido INTEGER,motivo TEX
               );
           } else {
             check(b.acao === "Liberar");
+            if (Array.isArray(b.bloqueios)) {
+              const current = rows(
+                "SELECT * FROM agenda WHERE dia BETWEEN ? AND ? ORDER BY dia",
+                b.inicio,
+                b.fim,
+              );
+              check(
+                revision(current) === revision(b.bloqueios) &&
+                  current.length === list.length &&
+                  current.every((a) => !a.pedido),
+                "O bloqueio mudou. Atualize a agenda.",
+                409,
+              );
+            }
             for (const d of list)
               run("DELETE FROM agenda WHERE dia=? AND pedido IS NULL", d);
           }
@@ -297,21 +351,28 @@ CREATE TABLE IF NOT EXISTS agenda(dia TEXT PRIMARY KEY,pedido INTEGER,motivo TEX
           const p = rows("SELECT * FROM pedidos WHERE id=?", b.id)[0];
           check(p);
           check(
-            p.status === b.anterior,
+            p.status === b.anterior &&
+              (!b.revision || revision(p) === b.revision),
             "Pedido alterado. Atualize a página.",
             409,
           );
           run("DELETE FROM agenda WHERE pedido=?", p.id);
           if (b.status === "Confirmado") {
-            const list = days(p);
+            const list = days({
+              ...p,
+              inicio: b.inicio ?? p.inicio,
+              fim: b.fim ?? p.fim,
+            });
             available(list);
             for (const d of list)
               run("INSERT INTO agenda VALUES(?,?,NULL)", d, p.id);
           }
           run(
-            "UPDATE pedidos SET nota=?,status=? WHERE id=?",
+            "UPDATE pedidos SET nota=?,status=?,inicio=?,fim=? WHERE id=?",
             b.nota,
             b.status,
+            b.status === "Confirmado" ? (b.inicio ?? p.inicio) : p.inicio,
+            b.status === "Confirmado" ? (b.fim ?? p.fim) : p.fim,
             p.id,
           );
         });
@@ -348,8 +409,18 @@ CREATE TABLE IF NOT EXISTS agenda(dia TEXT PRIMARY KEY,pedido INTEGER,motivo TEX
               typeof f.src === "string",
             "Confira as legendas.",
           );
-        run("UPDATE site SET json=?", JSON.stringify(b));
+        transaction(() => {
+          check(
+            b.revision === revision(siteData()),
+            "Outra pessoa publicou alterações. Atualize antes de editar.",
+            409,
+          );
+          delete b.revision;
+          run("UPDATE site SET json=?", JSON.stringify(b));
+        });
       } else return send({}, 404);
+      if ((admin || login) && !request && path !== "/api/logout")
+        next = state();
       if (cloud) {
         db.close();
         db = null;
@@ -365,14 +436,12 @@ CREATE TABLE IF NOT EXISTS agenda(dia TEXT PRIMARY KEY,pedido INTEGER,motivo TEX
           console.error(err.name, err.code);
           check(
             false,
-            "Falha de gravação. Atualize e tente novamente. (" +
-              err.constructor.name +
-              ") ",
+            "Não foi possível salvar. Confira a conexão e atualize os dados antes de tentar de novo.",
             409,
           );
         }
       }
-      send({ ok: true });
+      send({ ok: true, ...next });
     } catch (e) {
       send(
         {

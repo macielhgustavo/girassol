@@ -32,11 +32,6 @@ async function api(route, body) {
   );
   const result = await r.json();
   if (!r.ok) {
-    if (r.status === 401 && admin && route === "admin") {
-      login();
-      return null;
-    }
-    if (r.status === 401 && admin && route !== "login") login();
     throw Error(result.error || "Entre com a senha da administração.");
   }
   return result;
@@ -48,9 +43,7 @@ let demo,
   today,
   month,
   inicio = "",
-  fim = "",
-  privateData,
-  tab = "Agenda";
+  fim = "";
 const flower = `<svg width="36" height="36" viewBox="-22 -22 44 44" aria-hidden="true">${Array.from({ length: 14 }, (_, i) => `<ellipse fill="#ffca51" cy="-14" rx="2.9" ry="7" transform="rotate(${(360 * i) / 14})"/>`).join("")}<circle r="6" fill="currentColor"/></svg>`;
 function brand() {
   return `<a class="brand" href="/">${flower}${esc(site.nome)}</a>`;
@@ -64,10 +57,7 @@ async function load() {
     notice.textContent = "Demonstração · Datas fictícias, sem reservas reais";
     document.body.prepend(notice);
   }
-  if (admin) {
-    privateData = await api("admin");
-    if (privateData) panel();
-  } else home();
+  home();
 }
 function reset() {
   inicio = fim = "";
@@ -213,165 +203,10 @@ function home() {
   if (location.hash)
     document.getElementById(location.hash.slice(1))?.scrollIntoView();
 }
-function login() {
-  main.innerHTML = `<div class="login">${brand()}<form><h3>Área do proprietário</h3><label>Senha<input type="password" name="senha" autocomplete="current-password" required></label><button class="btn">Entrar →</button></form></div>`;
-  $("form").onsubmit = async (e) => {
-    e.preventDefault();
-    await api("login", data(e.target));
-    await load();
-  };
-}
-function panel() {
-  const { pedidos, agenda } = privateData;
-  main.innerHTML = `<header class="green">${brand()}<button id="logout">Sair</button></header><section class="admin"><b>Painel do proprietário</b><h2>${tab}</h2><div class="tabs">${["Agenda", "Pedidos", "Editar site"].map((t) => `<button class="${t === tab ? "active" : ""}" data-tab="${t}">${t}${t === "Pedidos" ? " (" + pedidos.filter((p) => p.status === "Novo").length + ")" : ""}</button>`).join("")}</div><div id="area"></div></section>`;
-  $("#logout").onclick = async () => {
-    await api("logout", {});
-    location.reload();
-  };
-  document.querySelectorAll("[data-tab]").forEach(
-    (el) =>
-      (el.onclick = () => {
-        tab = el.dataset.tab;
-        load();
-      }),
-  );
-  const area = $("#area");
-  if (tab === "Agenda") {
-    area.innerHTML = `<div class="split">${picker().replace("</button></div>", '</button><label>Motivo interno (opcional)<input id="reason" maxlength="120"></label><button class="btn" id="block">Bloquear</button> <button class="link" id="free">Liberar</button><p>Para liberar reservas confirmadas, altere o status em Pedidos.</p></div>')}</div><h3>Datas ocupadas</h3>${agenda.map((a) => `<div class="feature">${br(a.dia)} · ${a.pedido ? "Reserva #" + a.pedido + " — " + esc(pedidos.find((p) => p.id === a.pedido)?.nome) : esc(a.motivo || "Bloqueio manual")}</div>`).join("") || "Nenhuma data bloqueada."}`;
-    calendar();
-    for (const id of ["#block", "#free"])
-      $(id).onclick = async () => {
-        if (!inicio) return tell("Selecione uma data.");
-        const acao = $(id).textContent;
-        if (!confirm(acao + " " + $("#selection").textContent + "?")) return;
-        await api("agenda", { inicio, fim, acao, motivo: $("#reason").value });
-        reset();
-        await load();
-        tell("Agenda atualizada.");
-      };
-  } else if (tab === "Pedidos") {
-    area.innerHTML =
-      '<label>Buscar por nome, telefone ou status<input type="search"></label><div id="list"></div>';
-    function list() {
-      $("#list").innerHTML =
-        pedidos
-          .filter((p) =>
-            (p.nome + " " + p.telefone + " " + p.status)
-              .toLowerCase()
-              .includes($("input").value.toLowerCase()),
-          )
-          .map(
-            (p) =>
-              `<form data-id="${p.id}"><h3>#${p.id} · ${esc(p.nome)}</h3><a class="link" href="https://wa.me/${p.telefone.length <= 11 ? "55" : ""}${p.telefone}" target="_blank" rel="noopener">${p.telefone} ↗</a><p>${p.tipo} · ${br(p.inicio)} até ${br(p.fim)}</p><label>Status<select name="status">${["Novo", "Em contato", "Confirmado", "Cancelado"].map((x) => `<option ${x === p.status ? "selected" : ""}>${x}</option>`).join("")}</select></label><label>Notas internas<textarea name="nota" maxlength="3000">${esc(p.nota)}</textarea></label><button class="btn">Salvar pedido</button></form>`,
-          )
-          .join("") || "<p>Nenhum pedido encontrado.</p>";
-      if (demo) document.querySelectorAll("#list a").forEach((a) => a.remove());
-      document.querySelectorAll("[data-id]").forEach(
-        (f) =>
-          (f.onsubmit = async (e) => {
-            e.preventDefault();
-            const id = Number(f.dataset.id),
-              anterior = pedidos.find((p) => p.id === id).status;
-            if (
-              anterior === "Confirmado" &&
-              data(f).status !== anterior &&
-              !confirm("Liberar as datas desta reserva?")
-            )
-              return;
-            await api("crm", { id, anterior, ...data(f) });
-            await load();
-            tell("Pedido salvo.");
-          }),
-      );
-    }
-    $("input").oninput = list;
-    list();
-  } else editor(area);
-}
-function editor(area) {
-  const labels = {
-    nome: "Nome",
-    local: "Localização",
-    chamada: "Texto da capa",
-    titulo: "Título",
-    descricao: "Descrição",
-    estrutura: "Estrutura (um item por linha)",
-    anfitria: "Anfitriã",
-    whatsapp: "WhatsApp com código do país, só números",
-    instagram: "Instagram sem @",
-    dia: "Capacidade Day Use",
-    noite: "Capacidade Pernoite",
-    semanaDia: "Day Use · semana (R$)",
-    fimDia: "Day Use · fim de semana (R$)",
-    semanaNoite: "Pernoite · semana (R$)",
-    fimNoite: "Pernoite · fim de semana (R$)",
-    depoimento: "Depoimento",
-    autor: "Autor",
-  };
-  const fotos = structuredClone(site.fotos);
-  area.innerHTML = `<form id="edit">${Object.entries(labels)
-    .map(
-      ([k, label]) =>
-        `<label>${label}${["chamada", "descricao", "estrutura", "depoimento"].includes(k) ? `<textarea rows="4" required name="${k}">${esc(site[k])}</textarea>` : `<input required name="${k}" value="${esc(site[k])}">`}</label>`,
-    )
-    .join(
-      "",
-    )}<h3>Galeria</h3><p>A primeira foto é a capa. Salve para publicar as mudanças.</p><div id="gallery"></div><label>Adicionar foto<input id="upload" type="file" accept="image/*"></label><button class="btn">Salvar e publicar</button></form>`;
-  function render() {
-    $("#gallery").innerHTML = fotos
-      .map(
-        (f, i) =>
-          `<div class="photo"><img src="${f.src}" alt=""><input aria-label="Legenda" required maxlength="200" value="${esc(f.alt)}"><button type="button" data-cover="${i}">Usar na capa</button><button type="button" data-remove="${i}">Remover</button></div>`,
-      )
-      .join("");
-    document
-      .querySelectorAll(".photo input")
-      .forEach((el, i) => (el.oninput = () => (fotos[i].alt = el.value)));
-    document.querySelectorAll("[data-cover]").forEach(
-      (el) =>
-        (el.onclick = () => {
-          fotos.unshift(...fotos.splice(+el.dataset.cover, 1));
-          render();
-        }),
-    );
-    document.querySelectorAll("[data-remove]").forEach(
-      (el) =>
-        (el.onclick = () => {
-          fotos.splice(+el.dataset.remove, 1);
-          render();
-        }),
-    );
-  }
-  render();
-  $("#upload").onchange = async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    $("#edit .btn").disabled = true;
-    try {
-      const bitmap = await createImageBitmap(file),
-        c = document.createElement("canvas"),
-        scale = Math.min(1, 1800 / Math.max(bitmap.width, bitmap.height));
-      c.width = bitmap.width * scale;
-      c.height = bitmap.height * scale;
-      c.getContext("2d").drawImage(bitmap, 0, 0, c.width, c.height);
-      const { src } = await api("foto", {
-        imagem: c.toDataURL("image/jpeg", 0.82).split(",")[1],
-      });
-      fotos.push({ src, alt: "Chácara Girassol" });
-      render();
-    } finally {
-      $("#edit .btn").disabled = false;
-      e.target.value = "";
-    }
-  };
-  $("#edit").onsubmit = async (e) => {
-    e.preventDefault();
-    await api("site", { ...data(e.target), fotos });
-    await load();
-    tell("Site atualizado.");
-  };
-}
-load();
+if (admin) {
+  document.querySelector('link[href="/style.css"]').href = "/admin.css";
+  await import("/admin.js");
+} else load();
 
 async function refreshCalendar() {
   if (admin || !$("#cal")) return;

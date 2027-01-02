@@ -73,4 +73,53 @@ test("Agenda privada, conflitos e cancelamento", async (t) => {
     ).ok,
   );
   assert.deepEqual((await (await api("site")).json()).busy, []);
+
+  const panel = async () => (await api("admin")).json();
+  const manual = { ...p, nota: "teste" };
+  assert.ok((await api("reserva", manual)).ok);
+  assert.equal((await api("reserva", manual)).status, 409);
+  const first = await panel();
+  const item = first.pedidos[0];
+  const edit = { ...item, anterior: item.status, nota: "nota mais recente" };
+  assert.ok((await api("crm", edit)).ok);
+  assert.equal((await api("crm", { ...edit, nota: "antiga" })).status, 409);
+  const fresh = (await panel()).pedidos[0];
+  assert.equal(fresh.nota, "nota mais recente");
+  const move = {
+    ...fresh,
+    anterior: fresh.status,
+    inicio: "2099-02-01",
+    fim: "2099-02-02",
+  };
+  assert.ok(
+    (await api("agenda", { ...block, inicio: move.fim, fim: move.fim })).ok,
+  );
+  assert.equal((await api("crm", move)).status, 409);
+  assert.equal(
+    (await panel()).agenda.filter((a) => a.pedido === item.id).length,
+    3,
+  );
+  assert.ok(
+    (await api("agenda", { acao: "Liberar", inicio: move.fim, fim: move.fim }))
+      .ok,
+  );
+  assert.ok((await api("crm", move)).ok);
+  assert.deepEqual(
+    (await panel()).agenda.map((a) => a.dia),
+    [move.inicio, move.fim],
+  );
+  const payload = {
+    ...first.site,
+    revision: first.revision,
+    nome: "Teste de conteúdo",
+  };
+  assert.ok((await api("site", payload)).ok);
+  assert.equal(
+    (await api("site", { ...payload, nome: "Versão antiga" })).status,
+    409,
+  );
+  assert.equal((await panel()).site.nome, payload.nome);
+  await api("logout", {});
+  assert.equal((await api("reserva", manual)).status, 401);
+  assert.equal((await api("admin")).status, 401);
 });
